@@ -64,6 +64,12 @@ impl<R> Utf8Source<R> {
     /// Reads at most `limit` bytes from `source`; the document seems to end
     /// there. To notice a document that is too long, allow one byte more and
     /// look at [`Self::bytes_read`].
+    ///
+    /// `source` gives the bytes of the document as they were stored or sent.
+    /// Text that is already decoded still declares its old encoding and would
+    /// be decoded a second time, without an error: with
+    /// `encoding="ISO-8859-1"`, `é` becomes `Ã©`. For such text, use
+    /// [`Self::with_encoding`] with [`CharacterEncoding::UTF_8`].
     pub const fn new(source: R, limit: u64) -> Self {
         Self {
             source,
