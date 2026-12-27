@@ -2,6 +2,7 @@
 
 mod decoding;
 mod error;
+mod inner;
 
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
@@ -161,11 +162,6 @@ impl<R> Utf8Source<R> {
         } else {
             Self::MIN_ROOM
         }
-    }
-
-    /// The source, wherever reading was.
-    pub fn into_inner(self) -> R {
-        self.source
     }
 }
 
