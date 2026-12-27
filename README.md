@@ -19,6 +19,13 @@ with any: it takes and gives text, and has no type of a parser in its interface.
 
 ## Encodings
 
+> **Text that is already decoded.** `Utf8Source` takes the bytes of the document as they
+> were stored or sent. The XML declaration of a document that was decoded before, such as a
+> `String`, still names the old encoding, and `Utf8Source` would decode it a second time and
+> give wrong characters without an error: with `encoding="ISO-8859-1"`, `é` becomes `Ã©`.
+> Use `with_encoding(CharacterEncoding::UTF_8)` for such text. A reader that is made with
+> this crate should have a constructor for a `&str` that does so.
+
 ```rust
 use std::future::poll_fn;
 
