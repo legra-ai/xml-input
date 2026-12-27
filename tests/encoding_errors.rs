@@ -3,10 +3,13 @@
 mod common;
 
 use std::future::poll_fn;
+use std::io::ErrorKind;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use common::{Form, SIZES, known, read, source};
-use tokio::io::ReadBuf;
-use xml_input::{EncodingError, ReadError};
+use tokio::io::{AsyncRead, ReadBuf};
+use xml_input::{EncodingError, ReadError, Utf8Source};
 
 #[tokio::test]
 async fn wrong_bytes_are_reported_where_they_are() {
@@ -87,6 +90,13 @@ async fn names_that_are_not_known_are_refused() {
     ] {
         let expected = EncodingError::Unsupported { name: name.into() };
         assert_eq!(refused(bytes).await, expected);
+        if bytes.contains(&0xFE) {
+            // The byte order mark outranks the caller.
+            for (size, room) in SIZES {
+                let source = source(bytes, size).with_encoding(known("US-ASCII"));
+                assert_eq!(read(source, room).await.error.as_ref(), Some(&expected));
+            }
+        }
     }
 }
 
@@ -133,4 +143,72 @@ async fn a_buffer_without_room_is_refused() {
     let mut bytes = [0; 31];
     let result = poll_fn(|cx| source.poll_read(cx, &mut ReadBuf::new(&mut bytes))).await;
     assert!(matches!(result, Err(ReadError::Io(_))), "{result:?}");
+}
+
+/// A source that fails before every read, so that each has to be repeated.
+struct Failing<R>(R, bool);
+
+impl<R: AsyncRead + Unpin> AsyncRead for Failing<R> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        self.1 = !self.1;
+        if self.1 {
+            return Poll::Ready(Err(ErrorKind::ConnectionReset.into()));
+        }
+        Pin::new(&mut self.0).poll_read(cx, buffer)
+    }
+}
+
+/// A failure of the source changes nothing, so the call can be repeated.
+#[tokio::test]
+async fn a_failed_read_can_be_repeated() {
+    for (form, name) in [
+        (Form::Utf8, "UTF-8"),
+        (Form::Latin1, "ISO-8859-1"),
+        (Form::Utf16Le, "UTF-16LE"),
+    ] {
+        let text = declared(name);
+        let bytes = form.encode(&text);
+        for size in [1, 7, usize::MAX] {
+            let source = Failing(Slices(&bytes, size), false);
+            let mut source = Utf8Source::new(source, u64::MAX);
+            let (mut all, mut failures) = (Vec::new(), 0);
+            let mut room = [0; 64];
+            loop {
+                let mut buffer = ReadBuf::new(&mut room);
+                match poll_fn(|cx| source.poll_read(cx, &mut buffer)).await {
+                    Ok(()) if buffer.filled().is_empty() => break,
+                    Ok(()) => all.extend_from_slice(buffer.filled()),
+                    Err(ReadError::Io(error)) => {
+                        assert_eq!(error.kind(), ErrorKind::ConnectionReset);
+                        assert!(buffer.filled().is_empty());
+                        failures += 1;
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            assert_eq!(str::from_utf8(&all), Ok(&*text));
+            assert!(failures > 1);
+        }
+    }
+}
+
+/// So many bytes of a document a time.
+struct Slices<'a>(&'a [u8], usize);
+
+impl AsyncRead for Slices<'_> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let len = self.0.len().min(self.1).min(buffer.remaining());
+        let (now, later) = self.0.split_at(len);
+        buffer.put_slice(now);
+        self.0 = later;
+        Poll::Ready(Ok(()))
+    }
 }

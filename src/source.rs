@@ -10,6 +10,7 @@ use tokio::io::{AsyncRead, ReadBuf};
 
 use self::decoding::Decoding;
 pub use self::error::ReadError;
+use crate::EncodingError;
 use crate::encoding::{CharacterEncoding, Declaration, Signature};
 
 /// Reads an XML document as UTF-8.
@@ -51,6 +52,8 @@ enum State {
     Declaration(Signature, Vec<u8>),
     Utf8,
     Decoding(Box<Decoding>),
+    /// The start of the document tells that it cannot be read.
+    Failed(EncodingError),
 }
 
 impl<R> Utf8Source<R> {
@@ -105,7 +108,7 @@ impl<R> Utf8Source<R> {
     }
 
     /// How much room the next read needs: one byte in a document that is
-    /// known to be in UTF-8, and else [`Self::MIN_ROOM`].
+    /// known to be in UTF-8, and before that or in another encoding [`Self::MIN_ROOM`].
     #[inline]
     pub const fn needed_room(&self) -> usize {
         if matches!(self.state, State::Utf8) {
@@ -134,6 +137,10 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
     ///
     /// The source fails, or the document is in no encoding that can be read.
     /// `buffer` has less room than [`Self::needed_room`].
+    ///
+    /// `buffer` then has nothing new. A [`ReadError::Encoding`] is final:
+    /// every later call returns the same one. After a [`ReadError::Io`] the
+    /// call can be repeated, and nothing is lost if the source can go on.
     #[inline]
     pub fn poll_read(
         &mut self,
@@ -143,7 +150,19 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         if matches!(self.state, State::Utf8) {
             return self.poll_source(cx, buffer).map_err(ReadError::Io);
         }
-        self.poll_begin_or_decode(cx, buffer)
+        let start = buffer.filled().len();
+        let result = self.poll_begin_or_decode(cx, buffer);
+        if let Poll::Ready(Err(error)) = &result {
+            buffer.set_filled(start);
+            // One that shows while decoding is kept there, where the text
+            // before it can still be measured.
+            if let (ReadError::Encoding(error), false) =
+                (error, matches!(self.state, State::Decoding(_)))
+            {
+                self.state = State::Failed(error.clone());
+            }
+        }
+        result
     }
 
     /// Reads bytes into `buffer` within the limit.
@@ -178,6 +197,15 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         cx: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<Result<(), ReadError>> {
+        let failure = match &self.state {
+            State::Failed(error) => Some(error),
+            State::Decoding(decoding) => decoding.failure(),
+            _ => None,
+        };
+        // The text before a wrong byte was given by an earlier call.
+        if let Some(error) = failure {
+            return Poll::Ready(Err(error.clone().into()));
+        }
         if buffer.remaining() < Self::MIN_ROOM {
             return Poll::Ready(Err(ReadError::small_buffer()));
         }

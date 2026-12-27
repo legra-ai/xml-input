@@ -66,6 +66,11 @@ impl Decoding {
         self.finished || self.failure.is_some()
     }
 
+    /// Why there is no more text, once all before it has been given.
+    pub(super) const fn failure(&self) -> Option<&EncodingError> {
+        self.failure.as_ref()
+    }
+
     /// Where in a buffer of `room` bytes to read the next ones, so that there
     /// is room before them for their text.
     pub(super) const fn block_start(&self, room: usize) -> usize {

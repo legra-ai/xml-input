@@ -34,8 +34,11 @@ impl Label {
         "csASCII",
     ];
 
-    /// The meaning of `name`, in any case; `None` when it is not supported.
+    /// The meaning of `name`, in any case and with ASCII white space around
+    /// it; `None` when it is not supported.
     pub(super) fn parse(name: &str) -> Option<Self> {
+        // The table trims it too, and everything here must see the same name.
+        let name = name.trim_ascii();
         if Self::ASCII
             .iter()
             .any(|ascii| ascii.eq_ignore_ascii_case(name))

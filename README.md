@@ -67,6 +67,8 @@ the one that the XML declaration names, else UTF-8
   `EncodingError::Contradiction`. With an encoding from the caller, the name is not looked at.
 - Bytes that are wrong in the encoding are `EncodingError::Malformed`, with the place of the
   first one. All text before it is given first.
+- An `EncodingError` is final: every later call returns the same one. After an I/O error of the
+  source, the call can be repeated.
 - `Utf8Source::source_len` tells how many bytes of the document gave a text, so that a parser
   can report places in the document. It is exact, except in GB2312, GBK, GB18030 and EUC-JP:
   there every character outside ASCII counts as two bytes, or four beyond U+FFFF, and a few

@@ -107,6 +107,8 @@ pub async fn read(mut source: Utf8Source<Pieces<'_>>, room: usize) -> Outcome {
                 outcome.places.push((outcome.text.len(), offset));
             }
             Err(ReadError::Encoding(error)) => {
+                assert!(part.is_empty(), "text with {error:?}");
+                stays(&mut source, &error, room).await;
                 outcome.error = Some(error);
                 break;
             }
@@ -115,6 +117,22 @@ pub async fn read(mut source: Utf8Source<Pieces<'_>>, room: usize) -> Outcome {
     }
     outcome.bytes_read = source.bytes_read();
     outcome
+}
+
+/// Every later call must fail like the one that failed first, with any room.
+async fn stays(source: &mut Utf8Source<Pieces<'_>>, expected: &EncodingError, room: usize) {
+    let read = source.bytes_read();
+    for room in [room, 4096, 1] {
+        let mut bytes = vec![0; room];
+        let mut buffer = ReadBuf::new(&mut bytes);
+        let result = poll_fn(|cx| source.poll_read(cx, &mut buffer)).await;
+        assert!(
+            matches!(&result, Err(ReadError::Encoding(error)) if error == expected),
+            "{result:?} after {expected:?}"
+        );
+        assert!(buffer.filled().is_empty(), "text after {expected:?}");
+    }
+    assert_eq!(source.bytes_read(), read);
 }
 
 /// The sizes of the pieces that sources deliver and of buffers.

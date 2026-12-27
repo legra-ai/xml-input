@@ -8,7 +8,8 @@ use super::signature::{ByteOrder, Signature};
 use super::{Decoder, EncodingError};
 
 /// A character encoding that can be read, such as the `charset` of an
-/// HTTP `Content-Type` names it. Made from a name, in any case:
+/// HTTP `Content-Type` names it. Made from a name, in any case and with or
+/// without ASCII white space around it:
 ///
 /// ```
 /// use xml_input::{CharacterEncoding, EncodingError};
@@ -64,6 +65,7 @@ impl FromStr for CharacterEncoding {
     type Err = EncodingError;
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
+        let name = name.trim_ascii();
         Label::parse(name)
             .map(Self)
             .ok_or_else(|| EncodingError::Unsupported { name: name.into() })
