@@ -82,6 +82,7 @@ pub(super) struct AttributeLists {
 }
 
 impl AttributeLists {
+    #[inline]
     pub(super) fn is_empty(&self) -> bool {
         self.elements.is_empty()
     }

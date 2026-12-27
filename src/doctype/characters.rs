@@ -38,6 +38,16 @@ pub(super) fn push_spaced(value: &mut String, text: &str) {
     value.extend(text.chars().map(|c| if xml_space(c) { ' ' } else { c }));
 }
 
+/// Append `text` as it is written in an attribute: a line end in it, which
+/// may be two characters, is one space.
+pub(super) fn push_attribute_text(value: &mut String, text: &str) {
+    if text.bytes().any(|b| matches!(b, b'\t' | b'\r' | b'\n')) {
+        push_spaced(value, &text.replace("\r\n", "\n"));
+    } else {
+        value.push_str(text);
+    }
+}
+
 /// The character of an entity that every document has (XML 1.0 section 4.6).
 pub(super) fn predefined_entity(name: &str) -> Option<&'static str> {
     Some(match name {

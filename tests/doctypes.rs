@@ -38,7 +38,10 @@ fn comments_instructions_and_other_declarations_are_passed() {
         <!ATTLIST e:x a CDATA #IMPLIED b CDATA #REQUIRED>\
         <!ENTITY a 'yes' >\n";
     assert_eq!(expand(subset, "a").unwrap(), "yes");
-    assert_eq!(parse(subset).unwrap().root(), "r");
+    let doctype = parse(subset).unwrap();
+    assert_eq!(doctype.root(), "r");
+    // An attribute without a default or a type changes nothing.
+    assert!(doctype.has_entities() && !doctype.has_attributes());
 }
 
 /// Each with the text before the place that the error has.

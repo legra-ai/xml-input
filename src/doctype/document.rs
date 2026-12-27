@@ -7,7 +7,7 @@ use super::CompletedTag;
 use super::attribute_lists::AttributeLists;
 use super::characters::{
     is_xml_character, normalize_line_ends, offset_before_normalizing, predefined_entity,
-    push_spaced,
+    push_attribute_text,
 };
 use super::cursor::Cursor;
 use super::declarations::Declarations;
@@ -92,6 +92,22 @@ impl Doctype {
         &self.root
     }
 
+    /// Whether the document declares any entity. If not, there is no need
+    /// for [`Self::check_values`].
+    #[inline]
+    #[must_use]
+    pub fn has_entities(&self) -> bool {
+        !self.entities.is_empty()
+    }
+
+    /// Whether the document declares any attribute that changes a start tag.
+    /// If not, there is no need for [`Self::complete`].
+    #[inline]
+    #[must_use]
+    pub fn has_attributes(&self) -> bool {
+        !self.attributes.is_empty()
+    }
+
     /// The error for a reference to an entity that is not declared.
     const fn undeclared(&self) -> DoctypeError {
         if self.incomplete {
@@ -145,7 +161,7 @@ impl Doctype {
         attributes: impl IntoIterator<Item = Result<(&'e str, V), E>>,
         limit: usize,
     ) -> Result<Option<CompletedTag>, E> {
-        if self.attributes.is_empty() {
+        if !self.has_attributes() {
             return Ok(None);
         }
         let completed = self.attributes.complete(name, attributes, self, limit)?;
@@ -205,7 +221,7 @@ impl Doctype {
         let mut value = String::with_capacity(raw.len());
         let mut rest = raw;
         while let Some((before, after)) = rest.split_once('&') {
-            push_spaced(&mut value, &before.replace("\r\n", "\n"));
+            push_attribute_text(&mut value, before);
             let (reference, tail) = after
                 .split_once(';')
                 .ok_or(DoctypeError::Syntax("unterminated XML entity reference"))?;
@@ -218,7 +234,7 @@ impl Doctype {
             }
             rest = tail;
         }
-        push_spaced(&mut value, &rest.replace("\r\n", "\n"));
+        push_attribute_text(&mut value, rest);
         Ok(value)
     }
 
@@ -235,7 +251,7 @@ impl Doctype {
         values: impl IntoIterator<Item = Result<V, E>>,
         limit: usize,
     ) -> Result<(), E> {
-        if self.entities.is_empty() {
+        if !self.has_entities() {
             return Ok(());
         }
         let mut bytes = 0usize;
