@@ -54,9 +54,9 @@ enum State {
 }
 
 impl<R> Utf8Source<R> {
-    /// The room that every read of a document needs that is not in UTF-8, or
-    /// not known to be. A character is then never divided over two reads.
-    pub const MIN_BUFFER: usize = 32;
+    /// The room that a read needs unless the document is known to be in
+    /// UTF-8. A character is then never divided over two reads.
+    pub const MIN_ROOM: usize = 32;
 
     /// Reads at most `limit` bytes from `source`; the document seems to end
     /// there. To notice a document that is too long, allow one byte more and
@@ -104,6 +104,17 @@ impl<R> Utf8Source<R> {
         }
     }
 
+    /// How much room the next read needs: one byte in a document that is
+    /// known to be in UTF-8, and else [`Self::MIN_ROOM`].
+    #[inline]
+    pub const fn needed_room(&self) -> usize {
+        if matches!(self.state, State::Utf8) {
+            1
+        } else {
+            Self::MIN_ROOM
+        }
+    }
+
     /// The source, wherever reading was.
     pub fn into_inner(self) -> R {
         self.source
@@ -122,8 +133,7 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
     /// # Errors
     ///
     /// The source fails, or the document is in no encoding that can be read.
-    /// `buffer` has less room than [`Self::MIN_BUFFER`] at the start of a
-    /// document or in one that is not in UTF-8.
+    /// `buffer` has less room than [`Self::needed_room`].
     #[inline]
     pub fn poll_read(
         &mut self,
@@ -168,7 +178,7 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         cx: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<Result<(), ReadError>> {
-        if buffer.remaining() < Self::MIN_BUFFER {
+        if buffer.remaining() < Self::MIN_ROOM {
             return Poll::Ready(Err(ReadError::small_buffer()));
         }
         let start = buffer.filled().len();

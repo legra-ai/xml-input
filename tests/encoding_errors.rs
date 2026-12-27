@@ -129,6 +129,7 @@ async fn an_endless_declaration_is_refused() {
 #[tokio::test]
 async fn a_buffer_without_room_is_refused() {
     let mut source = source(b"<r/>", 1);
+    assert_eq!(source.needed_room(), 32);
     let mut bytes = [0; 31];
     let result = poll_fn(|cx| source.poll_read(cx, &mut ReadBuf::new(&mut bytes))).await;
     assert!(matches!(result, Err(ReadError::Io(_))), "{result:?}");
