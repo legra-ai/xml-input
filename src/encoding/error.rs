@@ -44,3 +44,15 @@ pub enum EncodingError {
         line: NonZeroU64,
     },
 }
+
+impl EncodingError {
+    /// The name that this error is about, if it comes from an XML
+    /// declaration.
+    pub(crate) const fn declared(&self) -> Option<&str> {
+        match self {
+            Self::Unsupported { name } => Some(name),
+            Self::Contradiction { declared, .. } => Some(declared),
+            Self::NoByteOrderMark | Self::DeclarationLimit { .. } | Self::Malformed { .. } => None,
+        }
+    }
+}

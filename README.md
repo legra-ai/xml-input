@@ -70,6 +70,9 @@ the one that the XML declaration names, else UTF-8
 | `windows-1252` and the other names of the [Encoding Standard](https://encoding.spec.whatwg.org/#names-and-labels) | as that standard says: the other parts of ISO-8859, the Windows code pages, KOI8, `GB18030`, `Big5`, `Shift_JIS`, `EUC-JP`, `EUC-KR` and so on |
 | `ISO-2022-JP`, UTF-32, UTF-7, EBCDIC and unknown names | refused with `EncodingError::Unsupported` |
 
+- `Utf8Source::encoding` tells the encoding in which the document is read, once it is known, and
+  `UTF-16` with its byte order. It still answers after an error. `Utf8Source::refused_name` is the
+  name in the XML declaration for which a document was refused.
 - A name in the XML declaration that the byte order mark or the first bytes contradict is
   `EncodingError::Contradiction`. With an encoding from the caller, the name is not looked at.
 - Bytes that are wrong in the encoding are `EncodingError::Malformed`, with the place of the

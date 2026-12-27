@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use crate::EncodingError;
-use crate::encoding::{Declaration, Decoded, Decoder, Signature, Stop};
+use crate::encoding::{CharacterEncoding, Declaration, Decoded, Decoder, Signature, Stop};
 
 pub(super) struct Decoding {
     decoder: Decoder,
@@ -50,6 +50,10 @@ impl Decoding {
             line: NonZeroU64::MIN.saturating_add(Self::line_feeds(declaration)),
             ..Self::from_start(decoder, bytes, None)
         }
+    }
+
+    pub(super) const fn encoding(&self) -> CharacterEncoding {
+        self.decoder.encoding()
     }
 
     pub(super) fn source_len(&self, text: &[u8]) -> u64 {

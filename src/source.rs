@@ -52,8 +52,9 @@ enum State {
     Declaration(Signature, Vec<u8>),
     Utf8,
     Decoding(Box<Decoding>),
-    /// The start of the document tells that it cannot be read.
-    Failed(EncodingError),
+    /// The start of the document tells that it cannot be read: its XML
+    /// declaration behind this signature, or else its first bytes.
+    Failed(EncodingError, Option<Signature>),
 }
 
 impl<R> Utf8Source<R> {
@@ -96,6 +97,44 @@ impl<R> Utf8Source<R> {
     /// How many bytes the source has delivered, before decoding.
     pub const fn bytes_read(&self) -> u64 {
         self.read
+    }
+
+    /// The encoding in which the document is read, whatever its XML
+    /// declaration says.
+    ///
+    /// `None` until it is known. A byte order mark, the first bytes of UTF-16
+    /// and an encoding from the caller tell it with the first text; otherwise
+    /// it is known once the XML declaration has ended, or its absence shows.
+    /// Text in ASCII may have been given before that. From then on it stays
+    /// the same, and at the end of a document it is always known.
+    ///
+    /// UTF-16 has its byte order: `UTF-16BE` or `UTF-16LE`, never `UTF-16`.
+    ///
+    /// After an [`EncodingError`] it is the encoding that was known by then.
+    /// That is `None` for an unknown name in the XML declaration, unless a
+    /// byte order mark or the first bytes of UTF-16 told the encoding.
+    pub fn encoding(&self) -> Option<CharacterEncoding> {
+        match &self.state {
+            State::Signature { .. } | State::Failed(_, None) => None,
+            State::Declaration(signature, _) | State::Failed(_, Some(signature)) => {
+                signature.encoding()
+            }
+            State::Utf8 => Some(CharacterEncoding::UTF_8),
+            State::Decoding(decoding) => Some(decoding.encoding()),
+        }
+    }
+
+    /// The name in the XML declaration, as it is written, for which the
+    /// document was refused: it is unknown, or the first bytes contradict it.
+    ///
+    /// No text shows this declaration, and [`EncodingError::Unsupported`]
+    /// does not tell whether the name was written or the first bytes show it.
+    pub fn refused_name(&self) -> Option<&str> {
+        match &self.state {
+            State::Failed(error, Some(_)) => error.declared(),
+            State::Decoding(decoding) => decoding.failure()?.declared(),
+            _ => None,
+        }
     }
 
     /// How many bytes of the document gave `text`, a part of what was read
@@ -160,12 +199,18 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         let result = self.poll_begin_or_decode(cx, buffer);
         if let Poll::Ready(Err(error)) = &result {
             buffer.set_filled(start);
-            // One that shows while decoding is kept there, where the text
-            // before it can still be measured.
-            if let (ReadError::Encoding(error), false) =
-                (error, matches!(self.state, State::Decoding(_)))
-            {
-                self.state = State::Failed(error.clone());
+            if let ReadError::Encoding(error) = error {
+                match self.state {
+                    State::Declaration(signature, _) => {
+                        self.state = State::Failed(error.clone(), Some(signature));
+                    }
+                    State::Signature { .. } => {
+                        self.state = State::Failed(error.clone(), None);
+                    }
+                    // One that shows while decoding is kept there, where the
+                    // text before it can still be measured.
+                    State::Utf8 | State::Decoding(_) | State::Failed(..) => {}
+                }
             }
         }
         result
@@ -204,7 +249,7 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<Result<(), ReadError>> {
         let failure = match &self.state {
-            State::Failed(error) => Some(error),
+            State::Failed(error, _) => Some(error),
             State::Decoding(decoding) => decoding.failure(),
             _ => None,
         };
