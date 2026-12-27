@@ -2,7 +2,10 @@
 
 mod common;
 
+use std::future::poll_fn;
+
 use common::{Form, Pieces, SIZES, known, read, source};
+use tokio::io::ReadBuf;
 use xml_input::{CharacterEncoding, EncodingError, Utf8Source};
 
 /// A document with `word` in every place that takes characters, and long
@@ -227,4 +230,18 @@ async fn the_limit_counts_the_bytes_of_the_document() {
             }
         }
     }
+}
+
+/// The source can be asked while its document is decoded.
+#[tokio::test]
+async fn the_source_stays_in_reach() {
+    let document = b"<?xml version='1.0' encoding='ISO-8859-1'?><r>\xE9</r>";
+    let mut source = Utf8Source::new(&document[..], 1000);
+    assert_eq!(source.get_ref().len(), document.len());
+    let mut bytes = [0; 256];
+    let mut buffer = ReadBuf::new(&mut bytes);
+    poll_fn(|cx| source.poll_read(cx, &mut buffer))
+        .await
+        .unwrap();
+    assert!(source.get_ref().is_empty());
 }
