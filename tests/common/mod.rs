@@ -83,6 +83,8 @@ pub struct Outcome {
     pub places: Vec<(usize, u64)>,
     pub error: Option<EncodingError>,
     pub bytes_read: u64,
+    pub encoding: Option<CharacterEncoding>,
+    pub refused_name: Option<String>,
 }
 
 /// Reads all of a source, `room` bytes a time.
@@ -92,6 +94,8 @@ pub async fn read(mut source: Utf8Source<Pieces<'_>>, room: usize) -> Outcome {
         places: Vec::new(),
         error: None,
         bytes_read: 0,
+        encoding: None,
+        refused_name: None,
     };
     let mut offset = 0;
     let mut bytes = vec![0; room];
@@ -116,6 +120,8 @@ pub async fn read(mut source: Utf8Source<Pieces<'_>>, room: usize) -> Outcome {
         }
     }
     outcome.bytes_read = source.bytes_read();
+    outcome.encoding = source.encoding();
+    outcome.refused_name = source.refused_name().map(Into::into);
     outcome
 }
 

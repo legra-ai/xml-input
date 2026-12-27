@@ -2,7 +2,7 @@
 
 use super::decoder::Kind;
 use super::label::Label;
-use super::{Decoder, EncodingError};
+use super::{CharacterEncoding, Decoder, EncodingError};
 
 /// The encoding family of a document, by its first bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +62,17 @@ impl Signature {
 
     fn unsupported(name: &str) -> EncodingError {
         EncodingError::Unsupported { name: name.into() }
+    }
+
+    /// The encoding of the document, if this tells it without the XML
+    /// declaration.
+    pub(crate) const fn encoding(self) -> Option<CharacterEncoding> {
+        Some(CharacterEncoding::new(match self {
+            Self::Bytes => return None,
+            Self::Utf8Mark => Label::Utf8,
+            Self::Utf16 { order, .. } => Label::Utf16(Some(order)),
+            Self::Given(kind) => Label::Other(kind),
+        }))
     }
 
     /// The decoder of the document from its start; `None` for UTF-8.
