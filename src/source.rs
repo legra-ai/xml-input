@@ -199,16 +199,18 @@ impl<R: AsyncRead + Unpin> Utf8Source<R> {
         let result = self.poll_begin_or_decode(cx, buffer);
         if let Poll::Ready(Err(error)) = &result {
             buffer.set_filled(start);
-            // One that shows while decoding is kept there, where the text
-            // before it can still be measured.
-            if let (ReadError::Encoding(error), false) =
-                (error, matches!(self.state, State::Decoding(_)))
-            {
-                let signature = match self.state {
-                    State::Declaration(signature, _) => Some(signature),
-                    _ => None,
-                };
-                self.state = State::Failed(error.clone(), signature);
+            if let ReadError::Encoding(error) = error {
+                match self.state {
+                    State::Declaration(signature, _) => {
+                        self.state = State::Failed(error.clone(), Some(signature));
+                    }
+                    State::Signature { .. } => {
+                        self.state = State::Failed(error.clone(), None);
+                    }
+                    // One that shows while decoding is kept there, where the
+                    // text before it can still be measured.
+                    State::Utf8 | State::Decoding(_) | State::Failed(..) => {}
+                }
             }
         }
         result
