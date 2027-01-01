@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "xml-input"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "encoding_rs",
  "iri-namespace",
